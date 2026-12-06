@@ -61,3 +61,41 @@ func TestOpenDoesNotReapplyMigration(t *testing.T) {
 		t.Fatalf("value = %q, want yes", value)
 	}
 }
+
+func TestOpenUpgradesAnExistingVideoCatalogForEbooks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalogo.db")
+	database, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{"DROP TABLE ebook_annotations", "DROP TABLE ebook_progress", "DELETE FROM schema_migrations WHERE version=5"} {
+		if _, err := database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	var applied int
+	if err := upgraded.QueryRow("SELECT count(*) FROM schema_migrations WHERE version=5 AND name='ebooks'").Scan(&applied); err != nil {
+		t.Fatal(err)
+	}
+	if applied != 1 {
+		t.Fatalf("ebook migration count = %d, want 1", applied)
+	}
+	for _, table := range []string{"ebook_progress", "ebook_annotations"} {
+		var exists int
+		if err := upgraded.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if exists != 1 {
+			t.Fatalf("table %q was not created", table)
+		}
+	}
+}

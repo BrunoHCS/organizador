@@ -176,7 +176,7 @@ func migrateVideo(database *sql.DB) error {
 		return fmt.Errorf("read video migration state: %w", err)
 	}
 	if applied > 0 {
-		return nil
+		return migrateEbooks(database)
 	}
 	tx, err := database.Begin()
 	if err != nil {
@@ -203,6 +203,39 @@ func migrateVideo(database *sql.DB) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit video migration: %w", err)
+	}
+	return migrateEbooks(database)
+}
+
+func migrateEbooks(database *sql.DB) error {
+	var applied int
+	if err := database.QueryRow("SELECT count(*) FROM schema_migrations WHERE version=5").Scan(&applied); err != nil {
+		return fmt.Errorf("read ebook migration state: %w", err)
+	}
+	if applied > 0 {
+		return nil
+	}
+	tx, err := database.Begin()
+	if err != nil {
+		return fmt.Errorf("begin ebook migration: %w", err)
+	}
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS ebook_progress (item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, chapter INTEGER NOT NULL DEFAULT 0, cfi TEXT NOT NULL DEFAULT '', percent REAL NOT NULL DEFAULT 0, font_size INTEGER NOT NULL DEFAULT 18, line_height REAL NOT NULL DEFAULT 1.75, margin INTEGER NOT NULL DEFAULT 76, theme TEXT NOT NULL DEFAULT 'dark' CHECK(theme IN ('light','dark','sepia')), updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE TABLE IF NOT EXISTS ebook_annotations (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, chapter INTEGER NOT NULL, cfi TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('bookmark','highlight','note')), text TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+		`CREATE INDEX IF NOT EXISTS idx_ebook_annotations_item_chapter ON ebook_annotations(item_id,chapter,id)`,
+	}
+	for _, statement := range statements {
+		if _, err := tx.Exec(statement); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply ebook migration: %w", err)
+		}
+	}
+	if _, err := tx.Exec("INSERT INTO schema_migrations(version,name) VALUES(5,'ebooks')"); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit ebook migration: %w", err)
 	}
 	return nil
 }
