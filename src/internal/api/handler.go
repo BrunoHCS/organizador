@@ -56,6 +56,11 @@ func NewHandler(frontend fs.FS, sessionToken string) http.Handler {
 
 // NewCatalogHandler adds local catalog and scan endpoints to the authenticated SPA.
 func NewCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB, options scanner.Options) http.Handler {
+	return NewMediaCatalogHandler(frontend, sessionToken, catalog, options, "", "")
+}
+
+// NewMediaCatalogHandler adds file serving, thumbnail generation and persistent PDF reading tools.
+func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB, options scanner.Options, dataDir, appDir string) http.Handler {
 	mux := http.NewServeMux()
 	hub := &scanHub{clients: map[chan scanner.Progress]struct{}{}}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -142,7 +147,7 @@ func NewCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB, opt
 		var item scanner.Item
 		var ns int64
 		var removed int
-		err = catalog.QueryRowContext(r.Context(), `SELECT id,path,name,extension,type,size,mtime_ns,partial_hash,removed FROM items WHERE id=?`, id).Scan(&item.ID, &item.Path, &item.Name, &item.Extension, &item.Type, &item.Size, &ns, &item.PartialHash, &removed)
+		err = catalog.QueryRowContext(r.Context(), `SELECT id,path,name,extension,type,size,mtime_ns,partial_hash,removed,width,height,taken_at,exif_json,pages FROM items WHERE id=?`, id).Scan(&item.ID, &item.Path, &item.Name, &item.Extension, &item.Type, &item.Size, &ns, &item.PartialHash, &removed, &item.Width, &item.Height, &item.TakenAt, &item.Exif, &item.Pages)
 		if err == sql.ErrNoRows {
 			http.NotFound(w, r)
 			return
@@ -155,6 +160,9 @@ func NewCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB, opt
 		item.Removed = removed != 0
 		writeJSON(w, 200, item)
 	})
+	if catalog != nil {
+		registerMediaRoutes(mux, catalog, mediaPaths{root: options.Root, data: dataDir, app: appDir})
+	}
 	mux.HandleFunc("GET /api/folders", func(w http.ResponseWriter, r *http.Request) {
 		if catalog == nil {
 			http.Error(w, "catálogo indisponível", 503)

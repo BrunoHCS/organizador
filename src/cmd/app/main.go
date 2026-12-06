@@ -63,7 +63,7 @@ func run() error {
 		return err
 	}
 	server := &http.Server{
-		Handler:           api.NewCatalogHandler(static, token, catalog, scanner.Options{Root: settings.LibraryRoot, AppDir: settings.AppDir, Excluded: settings.ExcludedFolders}),
+		Handler:           api.NewMediaCatalogHandler(static, token, catalog, scanner.Options{Root: settings.LibraryRoot, AppDir: settings.AppDir, DataDir: settings.DataDir, Excluded: settings.ExcludedFolders}, settings.DataDir, settings.AppDir),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

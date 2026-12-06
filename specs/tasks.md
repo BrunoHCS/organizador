@@ -27,13 +27,13 @@ As caixas marcam o acompanhamento do trabalho. A sequência respeita as dependê
 
 ## Fase 2 — Fotos e PDFs
 
-- [ ] Gerar miniaturas de fotos em 320 px e 1080 px; prever HEIC via ffmpeg.
-- [ ] Extrair EXIF e ordenar fotos por data em grade/timeline.
-- [ ] Implementar visualizador de fotos com zoom, tela cheia e setas.
-- [ ] Gerar capas e contagem de páginas de PDF.
-- [ ] Integrar PDF.js com índice, busca, progresso e marcadores persistidos.
-- [ ] Persistir destaques e anotações feitos em PDFs.
-- [ ] Confirmar: foto e PDF abrem; PDF reabre na página anterior.
+- [x] Gerar miniaturas de fotos em 320 px e 1080 px; prever HEIC via ffmpeg.
+- [x] Extrair EXIF e ordenar fotos por data em grade/timeline.
+- [x] Implementar visualizador de fotos com zoom, tela cheia e setas.
+- [x] Gerar capas e contagem de páginas de PDF.
+- [x] Integrar PDF.js com índice, busca, progresso e marcadores persistidos.
+- [x] Persistir destaques e anotações feitos em PDFs.
+- [x] Confirmar: foto e PDF abrem; PDF reabre na página anterior.
 
 ## Fase 3 — Vídeo e cursos (MVP)
 
