@@ -297,6 +297,10 @@ func resolveLibraryFile(root, rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	base, err = filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", err
+	}
 	candidate, err := filepath.Abs(filepath.Join(base, filepath.FromSlash(rel)))
 	if err != nil {
 		return "", err

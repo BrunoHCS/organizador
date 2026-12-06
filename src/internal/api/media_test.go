@@ -91,6 +91,29 @@ func TestMediaRouteSupportsRangeAndRejectsOutsidePath(t *testing.T) {
 	}
 }
 
+func TestResolveLibraryFileCanonicalizesLibraryRoot(t *testing.T) {
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "inside.bin"), []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	parent := t.TempDir()
+	rootAlias := filepath.Join(parent, "library")
+	if err := os.Symlink(target, rootAlias); err != nil {
+		t.Skipf("directory symlinks are unavailable: %v", err)
+	}
+	resolved, err := resolveLibraryFile(rootAlias, "inside.bin")
+	if err != nil {
+		t.Fatalf("resolve through root alias: %v", err)
+	}
+	expected, err := filepath.EvalSymlinks(filepath.Join(target, "inside.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved != expected {
+		t.Fatalf("resolved path = %q, want %q", resolved, expected)
+	}
+}
+
 func TestPDFCoverCanBeGeneratedOfflineAndCached(t *testing.T) {
 	root := t.TempDir()
 	dataDir := t.TempDir()
