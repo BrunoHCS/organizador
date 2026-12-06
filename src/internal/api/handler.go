@@ -59,7 +59,7 @@ func NewCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB, opt
 	return NewMediaCatalogHandler(frontend, sessionToken, catalog, options, "", "")
 }
 
-// NewMediaCatalogHandler adds file serving, thumbnail generation and persistent PDF reading tools.
+// NewMediaCatalogHandler adds local media serving, metadata, courses and persisted reading progress.
 func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB, options scanner.Options, dataDir, appDir string) http.Handler {
 	mux := http.NewServeMux()
 	hub := &scanHub{clients: map[chan scanner.Progress]struct{}{}}
@@ -147,7 +147,7 @@ func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB
 		var item scanner.Item
 		var ns int64
 		var removed int
-		err = catalog.QueryRowContext(r.Context(), `SELECT id,path,name,extension,type,size,mtime_ns,partial_hash,removed,width,height,taken_at,exif_json,pages FROM items WHERE id=?`, id).Scan(&item.ID, &item.Path, &item.Name, &item.Extension, &item.Type, &item.Size, &ns, &item.PartialHash, &removed, &item.Width, &item.Height, &item.TakenAt, &item.Exif, &item.Pages)
+		err = catalog.QueryRowContext(r.Context(), `SELECT id,path,name,extension,type,size,mtime_ns,partial_hash,removed,width,height,taken_at,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json FROM items WHERE id=?`, id).Scan(&item.ID, &item.Path, &item.Name, &item.Extension, &item.Type, &item.Size, &ns, &item.PartialHash, &removed, &item.Width, &item.Height, &item.TakenAt, &item.Exif, &item.Pages, &item.Duration, &item.VideoCodec, &item.AudioCodec, &item.Chapters, &item.AudioTracks, &item.Subtitles)
 		if err == sql.ErrNoRows {
 			http.NotFound(w, r)
 			return
@@ -161,7 +161,10 @@ func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB
 		writeJSON(w, 200, item)
 	})
 	if catalog != nil {
-		registerMediaRoutes(mux, catalog, mediaPaths{root: options.Root, data: dataDir, app: appDir})
+		paths := mediaPaths{root: options.Root, data: dataDir, app: appDir}
+		registerMediaRoutes(mux, catalog, paths)
+		registerVideoRoutes(mux, catalog, paths)
+		registerCourseRoutes(mux, catalog, paths)
 	}
 	mux.HandleFunc("GET /api/folders", func(w http.ResponseWriter, r *http.Request) {
 		if catalog == nil {

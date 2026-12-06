@@ -1,0 +1,3 @@
+.shelf-empty{margin:0;padding:17px 14px;border:1px dashed var(--line);border-radius:9px;color:var(--muted);font-size:10px}
+.course-root-materials{padding:10px 0;border-bottom:1px solid var(--line)}
+@media(max-width:650px){.shelf-empty{padding:14px}.course-root-materials{gap:7px}}

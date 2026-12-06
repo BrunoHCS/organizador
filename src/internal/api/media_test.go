@@ -91,6 +91,63 @@ func TestMediaRouteSupportsRangeAndRejectsOutsidePath(t *testing.T) {
 	}
 }
 
+func TestVideoProgressPersistsAndRejectsInvalidPosition(t *testing.T) {
+	database, err := catalogdb.Open(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Exec(`INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash,duration) VALUES('course/lesson.mp4','lesson.mp4','.mp4','video',10,1,'test',120)`); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewMediaCatalogHandler(fstest.MapFS{"index.html": {Data: []byte("home")}}, "token", database, scanner.Options{Root: t.TempDir()}, t.TempDir(), t.TempDir())
+	request := httptest.NewRequest(http.MethodPut, "/api/videos/1/progress", strings.NewReader(`{"position":75.5}`))
+	request.AddCookie(&http.Cookie{Name: "biblioteca_session", Value: "token"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"position":75.5`) {
+		t.Fatalf("save response = %d %s", response.Code, response.Body.String())
+	}
+	request = httptest.NewRequest(http.MethodGet, "/api/videos/1/progress", nil)
+	request.AddCookie(&http.Cookie{Name: "biblioteca_session", Value: "token"})
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"position":75.5`) {
+		t.Fatalf("read response = %d %s", response.Code, response.Body.String())
+	}
+	request = httptest.NewRequest(http.MethodPut, "/api/videos/1/progress", strings.NewReader(`{"position":123}`))
+	request.AddCookie(&http.Cookie{Name: "biblioteca_session", Value: "token"})
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("out-of-range save = %d, want 400", response.Code)
+	}
+}
+
+func TestVideoMediaRouteStreamsByteRanges(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "lesson.mp4"), []byte("0123456789"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	database, err := catalogdb.Open(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.Exec(`INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash,duration) VALUES('lesson.mp4','lesson.mp4','.mp4','video',10,1,'test',30)`); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewMediaCatalogHandler(fstest.MapFS{"index.html": {Data: []byte("home")}}, "token", database, scanner.Options{Root: root}, t.TempDir(), root)
+	request := httptest.NewRequest(http.MethodGet, "/media/1", nil)
+	request.Header.Set("Range", "bytes=2-5")
+	request.AddCookie(&http.Cookie{Name: "biblioteca_session", Value: "token"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusPartialContent || response.Body.String() != "2345" || !strings.HasPrefix(response.Header().Get("Content-Type"), "video/mp4") {
+		t.Fatalf("video range = %d %q %q", response.Code, response.Body.String(), response.Header().Get("Content-Type"))
+	}
+}
+
 func TestResolveLibraryFileCanonicalizesLibraryRoot(t *testing.T) {
 	target := t.TempDir()
 	if err := os.WriteFile(filepath.Join(target, "inside.bin"), []byte("ok"), 0600); err != nil {
