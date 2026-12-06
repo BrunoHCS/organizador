@@ -37,16 +37,16 @@ As caixas marcam o acompanhamento do trabalho. A sequência respeita as dependê
 
 ## Fase 3 — Vídeo e cursos (MVP)
 
-- [ ] Integrar ffprobe para duração, codec, capítulos, trilhas de áudio e legendas.
-- [ ] Gerar miniatura de vídeo e sprite de preview quando aplicável.
-- [ ] Implementar streaming local com HTTP Range.
-- [ ] Construir player com velocidade, legendas, atalhos, tela cheia, PiP e retomada.
-- [ ] Detectar cursos, módulos, aulas, capas, materiais anexos e legendas associadas.
-- [ ] Aplicar ordenação natural e ler substituições opcionais de `curso.json`.
-- [ ] Implementar listagem/detalhe de cursos e autoplay da próxima aula.
-- [ ] Criar home com banner e carrosséis “Continuar” e “Meus cursos”.
-- [ ] Adicionar transcodificação sob demanda para formatos incompatíveis com cache.
-- [ ] Confirmar: curso real do SSD toca até o fim e mantém o progresso.
+- [x] Integrar ffprobe para duração, codec, capítulos, trilhas de áudio e legendas.
+- [x] Gerar miniatura de vídeo e sprite de preview quando aplicável.
+- [x] Implementar streaming local com HTTP Range.
+- [x] Construir player com velocidade, legendas, atalhos, tela cheia, PiP e retomada.
+- [x] Detectar cursos, módulos, aulas, capas, materiais anexos e legendas associadas.
+- [x] Aplicar ordenação natural e ler substituições opcionais de `curso.json`.
+- [x] Implementar listagem/detalhe de cursos e autoplay da próxima aula.
+- [x] Criar home com banner e carrosséis “Continuar” e “Meus cursos”.
+- [x] Adicionar transcodificação sob demanda para formatos incompatíveis com cache.
+- [ ] Confirmar: curso real do SSD toca até o fim e mantém o progresso. (Pendente: ambiente sem ffmpeg/ffprobe e sem curso de teste acessível.)
 
 ## Fase 4 — Livros e EPUB
 

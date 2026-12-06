@@ -138,35 +138,71 @@ func migrateMedia(database *sql.DB) error {
 	if err := database.QueryRow("SELECT count(*) FROM schema_migrations WHERE version=3").Scan(&applied); err != nil {
 		return fmt.Errorf("read media migration state: %w", err)
 	}
+	if applied == 0 {
+		tx, err := database.Begin()
+		if err != nil {
+			return fmt.Errorf("begin media migration: %w", err)
+		}
+		statements := []string{
+			`ALTER TABLE items ADD COLUMN width INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE items ADD COLUMN height INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE items ADD COLUMN taken_at TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE items ADD COLUMN exif_json TEXT NOT NULL DEFAULT '{}'`,
+			`ALTER TABLE items ADD COLUMN pages INTEGER NOT NULL DEFAULT 0`,
+			`CREATE TABLE IF NOT EXISTS pdf_progress (item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, page INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+			`CREATE TABLE IF NOT EXISTS pdf_annotations (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, page INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('bookmark','highlight','note')), text TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+			`CREATE INDEX IF NOT EXISTS idx_pdf_annotations_item_page ON pdf_annotations(item_id,page)`,
+		}
+		for _, statement := range statements {
+			if _, err := tx.Exec(statement); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply media migration: %w", err)
+			}
+		}
+		if _, err := tx.Exec("INSERT INTO schema_migrations(version,name) VALUES (3,'media')"); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit media migration: %w", err)
+		}
+	}
+	return migrateVideo(database)
+}
+
+func migrateVideo(database *sql.DB) error {
+	var applied int
+	if err := database.QueryRow("SELECT count(*) FROM schema_migrations WHERE version=4").Scan(&applied); err != nil {
+		return fmt.Errorf("read video migration state: %w", err)
+	}
 	if applied > 0 {
 		return nil
 	}
 	tx, err := database.Begin()
 	if err != nil {
-		return fmt.Errorf("begin media migration: %w", err)
+		return fmt.Errorf("begin video migration: %w", err)
 	}
 	statements := []string{
-		`ALTER TABLE items ADD COLUMN width INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE items ADD COLUMN height INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE items ADD COLUMN taken_at TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE items ADD COLUMN exif_json TEXT NOT NULL DEFAULT '{}'`,
-		`ALTER TABLE items ADD COLUMN pages INTEGER NOT NULL DEFAULT 0`,
-		`CREATE TABLE IF NOT EXISTS pdf_progress (item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, page INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE TABLE IF NOT EXISTS pdf_annotations (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, page INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('bookmark','highlight','note')), text TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-		`CREATE INDEX IF NOT EXISTS idx_pdf_annotations_item_page ON pdf_annotations(item_id,page)`,
+		`ALTER TABLE items ADD COLUMN duration REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE items ADD COLUMN video_codec TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE items ADD COLUMN audio_codec TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE items ADD COLUMN chapters_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE items ADD COLUMN audio_tracks_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE items ADD COLUMN subtitle_tracks_json TEXT NOT NULL DEFAULT '[]'`,
+		`CREATE TABLE IF NOT EXISTS video_progress (item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, position REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(statement); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("apply media migration: %w", err)
+			return fmt.Errorf("apply video migration: %w", err)
 		}
 	}
-	if _, err := tx.Exec("INSERT INTO schema_migrations(version,name) VALUES (3,'media')"); err != nil {
+	if _, err := tx.Exec("INSERT INTO schema_migrations(version,name) VALUES (4,'video')"); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit media migration: %w", err)
+		return fmt.Errorf("commit video migration: %w", err)
 	}
 	return nil
 }

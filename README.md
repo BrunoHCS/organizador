@@ -10,7 +10,7 @@ Este repositório centraliza a documentação e o planejamento de desenvolviment
 
 ## Status do projeto
 
-Fases 0, 1 e 2 implementadas. A varredura coleta dimensões e EXIF disponível, ordena fotos por data, gera miniaturas de 320 px e 1080 px e conta páginas de PDFs. A interface oferece grade, visualizador de fotos com zoom, setas e tela cheia, e leitor PDF.js com índice, busca textual, progresso, marcadores, destaques e anotações persistidos localmente. Os testes Go e o build TypeScript passaram. O aceite de 50 mil arquivos da Fase 1 foi executado antes desta fase; as Fases 3–7 continuam planejadas.
+Fases 0 a 3 implementadas. A varredura coleta metadados de vídeo via ffprobe, incluindo duração, codecs, capítulos, trilhas de áudio e legendas; gera miniaturas e sprites de prévia; e detecta cursos, módulos, aulas, capas, materiais e legendas associadas. A home oferece “Continuar” e “Meus cursos”. O player local mantém progresso e inclui velocidade, legendas, capítulos, atalhos, tela cheia, Picture-in-Picture e transcodificação sob demanda com cache. As Fases 4–7 continuam planejadas. O aceite final deve ser conferido com um curso real na unidade de destino, ffmpeg e ffprobe disponíveis.
 
 ## Objetivos principais
 
@@ -46,6 +46,27 @@ Fases 0, 1 e 2 implementadas. A varredura coleta dimensões e EXIF disponível, 
 - Ajuste de configurações do ambiente e da biblioteca
 
 ## Arquitetura proposta
+
+### Vídeo e cursos (Fase 3)
+
+- O servidor transmite vídeos em `GET /media/{id}`, com suporte a HTTP Range para buscar durante a reprodução.
+- `ffprobe` (ao lado do executável ou no `PATH`) lê duração, codecs, capítulos, trilhas de áudio e legendas. `ffmpeg` gera capas e sprites WebVTT, converte legendas e transcodifica vídeos incompatíveis para MP4 sob demanda. A transcodificação fica em `data/cache/transcodes/` e é invalidada quando o arquivo de origem muda.
+- O player salva a posição periodicamente em `data/catalogo.db`, retoma a aula, toca automaticamente a próxima aula e permite escolher velocidade, legendas e capítulos. Atalhos: Espaço, ←/→ (10 segundos), F (tela cheia), M (mudo) e P (Picture-in-Picture).
+- A primeira pasta forma o curso. `Cursos`, `Courses`, `Treinamentos`, `Trainings`, `Videoaulas` e `Classes` são agrupadores reconhecidos para cursos no nível seguinte. Pastas internas são módulos; aulas são ordenadas naturalmente. Materiais acompanham o módulo e legendas externas com o mesmo nome-base são associadas à aula. Sem `curso.json`, capas com os nomes `capa.jpg`, `capa.png`, `cover.jpg`, `cover.png` ou `thumbnail.jpg` são detectadas automaticamente.
+- Um arquivo opcional `curso.json` na pasta do curso substitui título, descrição, capa e ordem. Exemplo:
+
+```json
+{
+  "title": "Química orgânica",
+  "description": "Aulas preparatórias",
+  "cover": "capa.jpg",
+  "order": 1,
+  "modules": [{ "path": "Módulo 1", "title": "Fundamentos", "order": 1 }],
+  "lessons": [{ "path": "Módulo 1/Aula 1.mp4", "title": "Ligações químicas", "order": 1 }]
+}
+```
+
+- A API inclui `GET /api/home`, `GET /api/courses`, `GET /api/courses/{id}`, `GET|PUT /api/videos/{id}/progress`, rotas de legendas e `GET /api/videos/{id}/transcoded`.
 
 ### Backend
 - Go 1.22+
@@ -95,7 +116,7 @@ organizador/
 - Go 1.22+
 - Node.js 18+
 - npm ou pnpm
-- ffmpeg e ffprobe (para transcodificação e metadados, quando aplicável)
+- ffmpeg e ffprobe ao lado do executável ou no `PATH` (para miniaturas, metadados, legendas e transcodificação de vídeo)
 
 ## Como executar
 
@@ -118,7 +139,7 @@ Em `src`, abra `biblioteca.exe`. O servidor escuta somente em `127.0.0.1`, escol
 3. Abrir “Explorar biblioteca” e iniciar “Varrer biblioteca”
 4. Acompanhar o progresso e navegar pelos arquivos por pasta ou tipo
 
-O scanner usa workers limitados e hash parcial (tamanho, primeiros e últimos 64 KiB). Em uma nova varredura, arquivos com mesmo tamanho e data de modificação não são reprocessados. Itens ausentes só são marcados como removidos após uma varredura completa sem erros. Os endpoints locais incluem `POST /api/scan`, `GET /api/scan/events` (SSE), `GET /api/items?type=&folder=&page=&pageSize=`, `GET /api/items/{id}`, `GET /api/folders`, `GET /media/{id}` (com suporte a HTTP Range), `GET /thumb/{id}?size=320|1080` e as rotas `/api/pdf/{id}/progress` e `/api/pdf/{id}/annotations` para persistir leitura e anotações.
+O scanner usa workers limitados e hash parcial (tamanho, primeiros e últimos 64 KiB). Em uma nova varredura, arquivos com mesmo tamanho e data de modificação não são reprocessados. Itens ausentes só são marcados como removidos após uma varredura completa sem erros. Os endpoints locais incluem `POST /api/scan`, `GET /api/scan/events` (SSE), listagem e detalhe do catálogo, `GET /media/{id}` com HTTP Range, `GET /thumb/{id}?size=320|1080`, leitura persistente em `/api/pdf/{id}/progress` e `/api/pdf/{id}/annotations`, cursos em `/api/courses` e progresso de vídeo em `/api/videos/{id}/progress`.
 
 ## Roadmap
 

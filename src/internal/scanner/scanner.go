@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,12 @@ type Item struct {
 	TakenAt     string    `json:"takenAt,omitempty"`
 	Exif        string    `json:"exif,omitempty"`
 	Pages       int       `json:"pages,omitempty"`
+	Duration    float64   `json:"duration,omitempty"`
+	VideoCodec  string    `json:"videoCodec,omitempty"`
+	AudioCodec  string    `json:"audioCodec,omitempty"`
+	Chapters    string    `json:"chapters,omitempty"`
+	AudioTracks string    `json:"audioTracks,omitempty"`
+	Subtitles   string    `json:"subtitleTracks,omitempty"`
 }
 
 type Progress struct {
@@ -184,17 +191,25 @@ func Run(ctx context.Context, database *sql.DB, opts Options, report func(Progre
 				var oldSize, oldMtime, oldID int64
 				var oldRemoved int
 				var oldWidth, oldHeight, oldPages int
-				var oldExif string
-				lookupErr := tx.QueryRowContext(ctx, `SELECT id,size,mtime_ns,removed,width,height,exif_json,pages FROM items WHERE path=?`, f.rel).Scan(&oldID, &oldSize, &oldMtime, &oldRemoved, &oldWidth, &oldHeight, &oldExif, &oldPages)
+				var oldExif, oldVideoCodec, oldAudioCodec, oldChapters, oldAudioTracks, oldSubtitles string
+				var oldDuration float64
+				lookupErr := tx.QueryRowContext(ctx, `SELECT id,size,mtime_ns,removed,width,height,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json FROM items WHERE path=?`, f.rel).Scan(&oldID, &oldSize, &oldMtime, &oldRemoved, &oldWidth, &oldHeight, &oldExif, &oldPages, &oldDuration, &oldVideoCodec, &oldAudioCodec, &oldChapters, &oldAudioTracks, &oldSubtitles)
 				unchanged := lookupErr == nil && oldSize == f.info.Size() && oldMtime == f.info.ModTime().UnixNano() && oldRemoved == 0
 				kind := ClassifyExtension(filepath.Ext(f.path))
-				needsMedia := unchanged && ((kind == "photo" && (oldExif == "{}" || (oldWidth > 0 && (missingThumbnail(opts.DataDir, oldID, 320) || missingThumbnail(opts.DataDir, oldID, 1080))))) || (kind == "pdf" && oldPages == 0))
+				needsVideoMedia := opts.DataDir != "" && (oldDuration <= 0 || missingThumbnail(opts.DataDir, oldID, 320) || (oldDuration >= 10 && missingSprite(opts.DataDir, oldID)))
+				needsMedia := unchanged && ((kind == "photo" && (oldExif == "{}" || (oldWidth > 0 && (missingThumbnail(opts.DataDir, oldID, 320) || missingThumbnail(opts.DataDir, oldID, 1080))))) || (kind == "pdf" && oldPages == 0) || (kind == "video" && needsVideoMedia))
 				var hash string
 				if e == nil && !unchanged {
 					hash, e = PartialHash(f.path, f.info.Size())
 				}
 				var width, height, pages int
 				var takenAt, exifJSON string
+				var videoCodec, audioCodec, chaptersJSON, audioTracksJSON, subtitlesJSON string
+				var duration float64
+				if unchanged {
+					duration, videoCodec, audioCodec = oldDuration, oldVideoCodec, oldAudioCodec
+					chaptersJSON, audioTracksJSON, subtitlesJSON = oldChapters, oldAudioTracks, oldSubtitles
+				}
 				if e == nil && (!unchanged || needsMedia) {
 					switch kind {
 					case "photo":
@@ -207,11 +222,19 @@ func Run(ctx context.Context, database *sql.DB, opts Options, report func(Progre
 						}
 					case "pdf":
 						pages, _ = media.PDFPageCount(f.path)
+					case "video":
+						if metadata, inspectErr := media.InspectVideo(f.path, opts.AppDir); inspectErr == nil {
+							duration, videoCodec, audioCodec = metadata.Duration, metadata.VideoCodec, metadata.AudioCodec
+							chapters, _ := json.Marshal(metadata.Chapters)
+							audioTracks, _ := json.Marshal(metadata.AudioTracks)
+							subtitles, _ := json.Marshal(metadata.SubtitleTracks)
+							chaptersJSON, audioTracksJSON, subtitlesJSON = string(chapters), string(audioTracks), string(subtitles)
+						}
 					}
 				}
 				if e == nil && (!unchanged || needsMedia) {
 					ext := strings.ToLower(filepath.Ext(f.path))
-					_, e = tx.ExecContext(ctx, `INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash,removed,indexed_at,width,height,taken_at,exif_json,pages) VALUES(?,?,?,?,?,?,?,0,CURRENT_TIMESTAMP,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,extension=excluded.extension,type=excluded.type,size=excluded.size,mtime_ns=excluded.mtime_ns,partial_hash=excluded.partial_hash,removed=0,indexed_at=CURRENT_TIMESTAMP,width=excluded.width,height=excluded.height,taken_at=excluded.taken_at,exif_json=excluded.exif_json,pages=excluded.pages`, f.rel, filepath.Base(f.path), ext, ClassifyExtension(ext), f.info.Size(), f.info.ModTime().UnixNano(), hash, width, height, takenAt, exifJSON, pages)
+					_, e = tx.ExecContext(ctx, `INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash,removed,indexed_at,width,height,taken_at,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json) VALUES(?,?,?,?,?,?,?,0,CURRENT_TIMESTAMP,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,extension=excluded.extension,type=excluded.type,size=excluded.size,mtime_ns=excluded.mtime_ns,partial_hash=excluded.partial_hash,removed=0,indexed_at=CURRENT_TIMESTAMP,width=excluded.width,height=excluded.height,taken_at=excluded.taken_at,exif_json=excluded.exif_json,pages=excluded.pages,duration=excluded.duration,video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,chapters_json=excluded.chapters_json,audio_tracks_json=excluded.audio_tracks_json,subtitle_tracks_json=excluded.subtitle_tracks_json`, f.rel, filepath.Base(f.path), ext, ClassifyExtension(ext), f.info.Size(), f.info.ModTime().UnixNano(), hash, width, height, takenAt, exifJSON, pages, duration, videoCodec, audioCodec, jsonOrEmptyArray(chaptersJSON), jsonOrEmptyArray(audioTracksJSON), jsonOrEmptyArray(subtitlesJSON))
 					if e == nil && opts.DataDir != "" {
 						var itemID int64
 						e = tx.QueryRowContext(ctx, "SELECT id FROM items WHERE path=?", f.rel).Scan(&itemID)
@@ -234,6 +257,18 @@ func Run(ctx context.Context, database *sql.DB, opts Options, report func(Progre
 								}
 							} else if kind == "pdf" && (!unchanged || missingThumbnail(opts.DataDir, itemID, 320)) {
 								_ = media.GeneratePDFCover(f.path, filepath.Join(cacheDir, fmt.Sprintf("%d-320.jpg", itemID)), opts.AppDir)
+							} else if kind == "video" {
+								for _, size := range []int{320, 1080} {
+									if !unchanged || missingThumbnail(opts.DataDir, itemID, size) {
+										_ = media.GenerateVideoThumbnail(f.path, filepath.Join(cacheDir, fmt.Sprintf("%d-%d.jpg", itemID, size)), size, duration, opts.AppDir)
+									}
+								}
+								if duration >= 10 {
+									spriteDir := filepath.Join(opts.DataDir, "sprites")
+									if !unchanged || missingSprite(opts.DataDir, itemID) {
+										_ = media.GenerateVideoSprite(f.path, filepath.Join(spriteDir, fmt.Sprintf("%d.jpg", itemID)), filepath.Join(spriteDir, fmt.Sprintf("%d.vtt", itemID)), duration, opts.AppDir)
+									}
+								}
 							}
 						}
 					}
@@ -334,6 +369,20 @@ func missingThumbnail(dataDir string, itemID int64, size int) bool {
 	_, err := os.Stat(filepath.Join(dataDir, "thumbs", fmt.Sprintf("%d-%d.jpg", itemID, size)))
 	return err != nil
 }
+func missingSprite(dataDir string, itemID int64) bool {
+	if dataDir == "" || itemID < 1 {
+		return false
+	}
+	_, imageErr := os.Stat(filepath.Join(dataDir, "sprites", fmt.Sprintf("%d.jpg", itemID)))
+	_, vttErr := os.Stat(filepath.Join(dataDir, "sprites", fmt.Sprintf("%d.vtt", itemID)))
+	return imageErr != nil || vttErr != nil
+}
+func jsonOrEmptyArray(value string) string {
+	if value == "" {
+		return "[]"
+	}
+	return value
+}
 func boolInt(v bool) int {
 	if v {
 		return 1
@@ -379,7 +428,7 @@ func List(database *sql.DB, kind, folder string, page, pageSize int) ([]Item, in
 		return nil, 0, err
 	}
 	args = append(args, pageSize, (page-1)*pageSize)
-	rows, err := database.Query(`SELECT id,path,name,extension,type,size,mtime_ns,partial_hash,removed,width,height,taken_at,exif_json,pages FROM items WHERE `+where+` ORDER BY CASE WHEN type='photo' AND taken_at<>'' THEN taken_at ELSE '' END DESC, path COLLATE NOCASE LIMIT ? OFFSET ?`, args...)
+	rows, err := database.Query(`SELECT id,path,name,extension,type,size,mtime_ns,partial_hash,removed,width,height,taken_at,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json FROM items WHERE `+where+` ORDER BY CASE WHEN type='photo' AND taken_at<>'' THEN taken_at ELSE '' END DESC, path COLLATE NOCASE LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -389,7 +438,7 @@ func List(database *sql.DB, kind, folder string, page, pageSize int) ([]Item, in
 		var v Item
 		var ns int64
 		var removed int
-		if err := rows.Scan(&v.ID, &v.Path, &v.Name, &v.Extension, &v.Type, &v.Size, &ns, &v.PartialHash, &removed, &v.Width, &v.Height, &v.TakenAt, &v.Exif, &v.Pages); err != nil {
+		if err := rows.Scan(&v.ID, &v.Path, &v.Name, &v.Extension, &v.Type, &v.Size, &ns, &v.PartialHash, &removed, &v.Width, &v.Height, &v.TakenAt, &v.Exif, &v.Pages, &v.Duration, &v.VideoCodec, &v.AudioCodec, &v.Chapters, &v.AudioTracks, &v.Subtitles); err != nil {
 			return nil, 0, err
 		}
 		v.ModifiedAt = time.Unix(0, ns)

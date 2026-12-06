@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -41,7 +42,8 @@ func registerMediaRoutes(mux *http.ServeMux, catalog *sql.DB, paths mediaPaths) 
 			return
 		}
 		var rel, kind string
-		if err = catalog.QueryRowContext(r.Context(), "SELECT path,type FROM items WHERE id=? AND removed=0", id).Scan(&rel, &kind); err != nil {
+		var duration float64
+		if err = catalog.QueryRowContext(r.Context(), "SELECT path,type,duration FROM items WHERE id=? AND removed=0", id).Scan(&rel, &kind, &duration); err != nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -61,6 +63,8 @@ func registerMediaRoutes(mux *http.ServeMux, catalog *sql.DB, paths mediaPaths) 
 				err = media.GeneratePDFCover(source, cache, paths.app)
 			} else if kind == "photo" {
 				err = media.GenerateThumbnail(source, cache, size, paths.app)
+			} else if kind == "video" {
+				err = media.GenerateVideoThumbnail(source, cache, size, duration, paths.app)
 			} else {
 				err = errors.New("sem miniatura")
 			}
@@ -69,7 +73,65 @@ func registerMediaRoutes(mux *http.ServeMux, catalog *sql.DB, paths mediaPaths) 
 				return
 			}
 		}
+		w.Header().Set("Cache-Control", "private, max-age=86400")
 		http.ServeFile(w, r, cache)
+	})
+	mux.HandleFunc("GET /sprite/{id}/image", func(w http.ResponseWriter, r *http.Request) {
+		id, err := positiveID(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "identificador inválido", 400)
+			return
+		}
+		if _, err := videoID(r, catalog); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		sheet := queryInt(r, "sheet", 0)
+		if sheet < 0 || sheet > 100 {
+			http.Error(w, "folha inválida", 400)
+			return
+		}
+		name := fmt.Sprintf("%d.jpg", id)
+		if sheet > 0 {
+			name = fmt.Sprintf("%d-%d.jpg", id, sheet)
+		}
+		cache := filepath.Join(paths.data, "sprites", name)
+		if _, err := os.Stat(cache); err != nil {
+			if err := ensureVideoSprite(id, catalog, paths); err != nil {
+				http.Error(w, "preview indisponível", 404)
+				return
+			}
+		}
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeFile(w, r, cache)
+	})
+	mux.HandleFunc("GET /sprite/{id}/vtt", func(w http.ResponseWriter, r *http.Request) {
+		id, err := positiveID(r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "identificador inválido", 400)
+			return
+		}
+		if _, err := videoID(r, catalog); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		cache := filepath.Join(paths.data, "sprites", fmt.Sprintf("%d.vtt", id))
+		if _, err := os.Stat(cache); err != nil {
+			if err := ensureVideoSprite(id, catalog, paths); err != nil {
+				http.Error(w, "preview indisponível", 404)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		data, err := os.ReadFile(cache)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		data = []byte(strings.ReplaceAll(string(data), "sprite.jpg", fmt.Sprintf("/sprite/%d/image", id)))
+		data = regexp.MustCompile(`sprite-(\d+)\.jpg`).ReplaceAll(data, []byte(fmt.Sprintf("/sprite/%d/image?sheet=$1", id)))
+		_, _ = w.Write(data)
 	})
 	mux.HandleFunc("POST /thumb/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -260,6 +322,13 @@ func pdfID(r *http.Request, db *sql.DB) (int64, error) {
 	}
 	if kind != "pdf" {
 		return 0, sql.ErrNoRows
+	}
+	return id, nil
+}
+func positiveID(value string) (int64, error) {
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || id < 1 {
+		return 0, errors.New("invalid id")
 	}
 	return id, nil
 }
