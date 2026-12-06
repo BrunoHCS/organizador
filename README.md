@@ -10,7 +10,7 @@ Este repositório centraliza a documentação e o planejamento de desenvolviment
 
 ## Status do projeto
 
-Fases 0 e 1 — Fundação, catálogo e navegação implementados. O scanner classifica e indexa arquivos localmente, faz atualização incremental, envia progresso por SSE e oferece exploração por pasta e tipo. Os testes Go e o aceite com 50 mil arquivos foram executados; o scan inicial levou 12,6 s neste ambiente e a reabertura reindexou zero arquivos inalterados. As demais fases continuam planejadas.
+Fases 0, 1 e 2 implementadas. A varredura coleta dimensões e EXIF disponível, ordena fotos por data, gera miniaturas de 320 px e 1080 px e conta páginas de PDFs. A interface oferece grade, visualizador de fotos com zoom, setas e tela cheia, e leitor PDF.js com índice, busca textual, progresso, marcadores, destaques e anotações persistidos localmente. Os testes Go e o build TypeScript passaram. O aceite de 50 mil arquivos da Fase 1 foi executado antes desta fase; as Fases 3–7 continuam planejadas.
 
 ## Objetivos principais
 
@@ -32,10 +32,10 @@ Fases 0 e 1 — Fundação, catálogo e navegação implementados. O scanner cla
 - Deteção de duplicados por hash parcial
 
 ### Visualização e leitura
-- Grade de fotos com zoom e navegação
+- Grade/timeline de fotos por data, miniaturas, EXIF, zoom, tela cheia e navegação por setas
 - Reprodução de vídeos com seek, legendas, tela cheia e retomada
 - Player de música com fila e mini-player persistente
-- Leitura de PDFs e EPUBs com progresso, marcadores, destaques e anotações
+- Leitura com PDF.js: índice, busca textual, progresso, marcadores, destaques e anotações persistidos
 - Página de “Continuar assistindo/lendo” com retomada automática
 
 ### Organização e estudo
@@ -118,7 +118,7 @@ Em `src`, abra `biblioteca.exe`. O servidor escuta somente em `127.0.0.1`, escol
 3. Abrir “Explorar biblioteca” e iniciar “Varrer biblioteca”
 4. Acompanhar o progresso e navegar pelos arquivos por pasta ou tipo
 
-O scanner usa workers limitados e hash parcial (tamanho, primeiros e últimos 64 KiB). Em uma nova varredura, arquivos com mesmo tamanho e data de modificação não são reprocessados. Itens ausentes só são marcados como removidos após uma varredura completa sem erros. Os endpoints locais são `POST /api/scan`, `GET /api/scan/events` (SSE), `GET /api/items?type=&folder=&page=&pageSize=`, `GET /api/items/{id}` e `GET /api/folders`.
+O scanner usa workers limitados e hash parcial (tamanho, primeiros e últimos 64 KiB). Em uma nova varredura, arquivos com mesmo tamanho e data de modificação não são reprocessados. Itens ausentes só são marcados como removidos após uma varredura completa sem erros. Os endpoints locais incluem `POST /api/scan`, `GET /api/scan/events` (SSE), `GET /api/items?type=&folder=&page=&pageSize=`, `GET /api/items/{id}`, `GET /api/folders`, `GET /media/{id}` (com suporte a HTTP Range), `GET /thumb/{id}?size=320|1080` e as rotas `/api/pdf/{id}/progress` e `/api/pdf/{id}/annotations` para persistir leitura e anotações.
 
 ## Roadmap
 

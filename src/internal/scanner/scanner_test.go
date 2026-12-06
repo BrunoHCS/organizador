@@ -2,6 +2,8 @@ package scanner
 
 import (
 	"context"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -145,6 +147,57 @@ func TestRunIncrementalExclusionsAndMissingFiles(t *testing.T) {
 	}
 	if excluded != 0 {
 		t.Fatalf("system files indexed: %d", excluded)
+	}
+}
+
+func TestRunEnrichesExistingPhotosAndGeneratesBothThumbnailSizes(t *testing.T) {
+	root := t.TempDir()
+	photoPath := filepath.Join(root, "legacy.jpg")
+	file, err := os.Create(photoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(file, image.NewRGBA(image.Rect(0, 0, 640, 320)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(photoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := db.Open(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.Close()
+	hash, err := PartialHash(photoPath, info.Size())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.Exec(`INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash) VALUES('legacy.jpg','legacy.jpg','.jpg','photo',?,?,?)`, info.Size(), info.ModTime().UnixNano(), hash); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := t.TempDir()
+	result, err := Run(context.Background(), catalog, Options{Root: root, DataDir: dataDir, Workers: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Indexed != 1 {
+		t.Fatalf("legacy media enrichment count = %d, want 1", result.Indexed)
+	}
+	var width, height int
+	if err := catalog.QueryRow(`SELECT width,height FROM items WHERE path='legacy.jpg'`).Scan(&width, &height); err != nil {
+		t.Fatal(err)
+	}
+	if width != 640 || height != 320 {
+		t.Fatalf("stored dimensions = %dx%d, want 640x320", width, height)
+	}
+	for _, size := range []int{320, 1080} {
+		if _, err := os.Stat(filepath.Join(dataDir, "thumbs", "1-"+strconv.Itoa(size)+".jpg")); err != nil {
+			t.Fatalf("%d px thumbnail was not generated: %v", size, err)
+		}
 	}
 }
 
