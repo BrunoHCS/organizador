@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import './ebooks.css';
+import { DismissibleError } from './DismissibleError';
 
 type Book = { id: number; name: string; title: string; author: string; size: number; chapter: number; cfi: string; percent: number; status: 'unread'|'reading'|'read'; supported: boolean };
 type Chapter = { index: number; title: string; blockCount: number; startBlock: number; cfi: string };
@@ -23,7 +24,7 @@ export function EbookLibrary(){
   return <>
     <section className="ebook-shelf video-shelf" aria-labelledby="ebook-shelf-title">
       <div className="video-shelf-heading"><div><p className="eyebrow">LEITURA LOCAL</p><h2 id="ebook-shelf-title">Minha estante</h2></div><span>{books.length} livro{books.length===1?'':'s'}</span></div>
-      {error&&<p className="inline-error" role="alert">{error}</p>}
+      <DismissibleError message={error} onDismiss={()=>setError('')} className="inline-error" />
       {books.length?<div className="ebook-card-row">{books.map(book=><button className="ebook-card" key={book.id} onClick={()=>openBook(book)} aria-label={`Abrir ${book.title}`}>
         <div className="ebook-cover"><img src={`/api/ebooks/${book.id}/cover`} alt={`Capa de ${book.title}`} loading="lazy" onError={event=>{event.currentTarget.style.display='none'}}/><span aria-hidden="true">▤</span><i>{statusLabel(book.status)}</i></div>
         <strong title={book.title}>{book.title}</strong><small>{book.author||book.name}</small><div className="ebook-progress"><i style={{width:`${Math.max(0,Math.min(100,book.percent))}%`}}/></div><small>{book.percent>0?`${Math.round(book.percent)}% lido`:book.supported?'Pronto para começar':'Formato não suportado'}</small>
@@ -59,12 +60,12 @@ function EpubReader({book,onClose}:{book:Book;onClose:()=>void}){
       <section className="epub-side-section"><h3>Anotações ({annotations.length})</h3>{annotations.length?<ul className="epub-annotation-list">{annotations.map(note=><li key={note.id}><button onClick={()=>changeChapter(note.chapter,note.cfi)}><span className={`ebook-note-mark ${note.kind}`} style={{'--note-color':note.color||'var(--ebook-accent)'} as CSSProperties}/><span>{note.text|| (note.kind==='bookmark'?'Marcador':'Anotação')}</span></button><button className="ebook-note-delete" onClick={()=>void removeAnnotation(note.id)} aria-label="Remover anotação">×</button></li>)}</ul>:<p className="epub-muted">Suas notas e destaques aparecerão aqui.</p>}</section>
     </aside>
     <div className="epub-reading-column"><div className="epub-reading-scroll" ref={scrollRef} onScroll={updateLocation} onMouseUp={selectText} style={{'--reader-font':`${progress.fontSize}px`,'--reader-line':progress.lineHeight,'--reader-margin':`${progress.margin}px`} as CSSProperties}>
-      {loading?<p className="epub-state">Abrindo o livro…</p>:error&&!detail?<p className="epub-state" role="alert">{error}</p>:<article className="epub-content">{blocks.map(block=>renderBlock(block,chapter,annotations))}</article>}
+      {loading?<p className="epub-state">Abrindo o livro…</p>:error&&!detail?<DismissibleError message={error} onDismiss={()=>setError('')} className="epub-state" />:<article className="epub-content">{blocks.map(block=>renderBlock(block,chapter,annotations))}</article>}
       {!loading&&blocks.length===0&&!error&&<p className="epub-state">Este capítulo não contém texto legível.</p>}
     </div>
     <div className="epub-annotation-tools"><span className="epub-selection-label">{selection?`Selecionado: “${selection.text.slice(0,90)}${selection.text.length>90?'…':''}”`:'Selecione um trecho para destacar'}</span><select aria-label="Cor do destaque" value={highlightColor} onChange={event=>setHighlightColor(event.target.value)}><option value="yellow">Amarelo</option><option value="green">Verde</option><option value="blue">Azul</option><option value="pink">Rosa</option><option value="purple">Roxo</option></select><button onClick={()=>void addAnnotation('highlight')} disabled={!selection}>Destacar</button><input aria-label="Texto da nota" value={noteText} onChange={event=>setNoteText(event.target.value)} placeholder="Escreva uma nota"/><button onClick={()=>void addAnnotation('note')}>Salvar nota</button><button onClick={()=>void addAnnotation('bookmark')}>Marcar posição</button></div>
     <footer className="epub-page-footer"><button onClick={()=>changeChapter(chapter-1)} disabled={chapter<=0}>‹ Capítulo anterior</button><span>{currentChapter?.title||''} · {Math.round(progress.percent)}% lido</span><button onClick={()=>changeChapter(chapter+1)} disabled={!detail||chapter>=detail.chapters.length-1}>Próximo capítulo ›</button></footer></div></div>
-    {error&&detail&&<p className="epub-error" role="alert">{error}</p>}
+    {error&&detail&&<DismissibleError message={error} onDismiss={()=>setError('')} className="epub-error" />}
   </section></div>;
 }
 

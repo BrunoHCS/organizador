@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"biblioteca-ssd/internal/db"
+	"biblioteca-ssd/internal/search"
 )
 
 func TestClassifyExtension(t *testing.T) {
@@ -209,5 +211,39 @@ func TestListRejectsTraversal(t *testing.T) {
 	defer catalog.Close()
 	if _, _, err := List(catalog, "", "../outside", 1, 50); err == nil {
 		t.Fatal("expected traversal folder to be rejected")
+	}
+}
+
+func TestRunIndexesPDFTextAndReportsContentOverLimit(t *testing.T) {
+	root := t.TempDir()
+	content := filepath.Join(root, "content.pdf")
+	if err := os.WriteFile(content, []byte("%PDF-1.4\n1 0 obj <</Type /Page>>\nstream\nBT (localiza-me dentro do pdf) Tj ET\nendstream\n%%EOF"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oversizedText := "termoinicial " + strings.Repeat("x", search.ContentIndexLimit+64)
+	oversizedPDF := append([]byte("%PDF-1.4\n1 0 obj <</Type /Page>>\nstream\nBT ("), []byte(oversizedText)...)
+	oversizedPDF = append(oversizedPDF, []byte(") Tj ET\nendstream\n%%EOF")...)
+	if err := os.WriteFile(filepath.Join(root, "oversized.pdf"), oversizedPDF, 0600); err != nil {
+		t.Fatal(err)
+	}
+	database, err := db.Open(filepath.Join(t.TempDir(), "catalog.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := Run(context.Background(), database, Options{Root: root, Workers: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var indexedName string
+	if err := database.QueryRow(`SELECT name FROM search_index WHERE search_index MATCH ?`, `"localiza"`).Scan(&indexedName); err != nil || indexedName != "content.pdf" {
+		t.Fatalf("PDF full-text result = %q, error=%v", indexedName, err)
+	}
+	var status string
+	var indexedBytes int
+	if err := database.QueryRow(`SELECT s.status,s.indexed_bytes FROM content_index_status s JOIN items i ON i.id=s.item_id WHERE i.name='oversized.pdf'`).Scan(&status, &indexedBytes); err != nil {
+		t.Fatal(err)
+	}
+	if status != "exceeds_limit" || indexedBytes > search.ContentIndexLimit {
+		t.Fatalf("oversized document status = %q, %d bytes", status, indexedBytes)
 	}
 }

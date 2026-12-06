@@ -34,6 +34,21 @@ func TestOpenCreatesCatalogAndAppliesDurabilitySettings(t *testing.T) {
 	if migrationCount != 1 {
 		t.Fatalf("initial migration rows = %d, want 1", migrationCount)
 	}
+	if err := database.QueryRow("SELECT count(*) FROM schema_migrations WHERE version=6 AND name='phase-five'").Scan(&migrationCount); err != nil {
+		t.Fatal(err)
+	}
+	if migrationCount != 1 {
+		t.Fatalf("phase five migration rows = %d, want 1", migrationCount)
+	}
+	for _, table := range []string{"audio_metadata", "audio_player_state", "playlists", "tags", "favorites", "collections", "content_index_status", "search_index"} {
+		var exists int
+		if err := database.QueryRow("SELECT count(*) FROM sqlite_master WHERE name=?", table).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if exists != 1 {
+			t.Fatalf("phase five table %q was not created", table)
+		}
+	}
 }
 
 func TestOpenDoesNotReapplyMigration(t *testing.T) {

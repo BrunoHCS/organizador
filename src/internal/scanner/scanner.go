@@ -17,7 +17,10 @@ import (
 	"sync"
 	"time"
 
+	"biblioteca-ssd/internal/audio"
 	"biblioteca-ssd/internal/media"
+	"biblioteca-ssd/internal/reader"
+	"biblioteca-ssd/internal/search"
 )
 
 type Item struct {
@@ -189,64 +192,170 @@ func Run(ctx context.Context, database *sql.DB, opts Options, report func(Progre
 				}
 				_, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO scan_seen(run_id,path) VALUES(?,?)`, runID, f.rel)
 				var oldSize, oldMtime, oldID int64
+				var oldHash string
 				var oldRemoved int
 				var oldWidth, oldHeight, oldPages int
-				var oldExif, oldVideoCodec, oldAudioCodec, oldChapters, oldAudioTracks, oldSubtitles string
+				var oldExif, oldTakenAt, oldVideoCodec, oldAudioCodec, oldChapters, oldAudioTracks, oldSubtitles string
+				var oldTitle, oldAuthor string
+				var oldTags string
 				var oldDuration float64
-				lookupErr := tx.QueryRowContext(ctx, `SELECT id,size,mtime_ns,removed,width,height,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json FROM items WHERE path=?`, f.rel).Scan(&oldID, &oldSize, &oldMtime, &oldRemoved, &oldWidth, &oldHeight, &oldExif, &oldPages, &oldDuration, &oldVideoCodec, &oldAudioCodec, &oldChapters, &oldAudioTracks, &oldSubtitles)
+				lookupErr := tx.QueryRowContext(ctx, `SELECT id,size,mtime_ns,removed,partial_hash,width,height,exif_json,taken_at,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json,title,author FROM items WHERE path=?`, f.rel).Scan(&oldID, &oldSize, &oldMtime, &oldRemoved, &oldHash, &oldWidth, &oldHeight, &oldExif, &oldTakenAt, &oldPages, &oldDuration, &oldVideoCodec, &oldAudioCodec, &oldChapters, &oldAudioTracks, &oldSubtitles, &oldTitle, &oldAuthor)
 				unchanged := lookupErr == nil && oldSize == f.info.Size() && oldMtime == f.info.ModTime().UnixNano() && oldRemoved == 0
 				kind := ClassifyExtension(filepath.Ext(f.path))
+				var indexedCount int
+				if lookupErr == nil {
+					_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM search_index WHERE rowid=?`, oldID).Scan(&indexedCount)
+				}
+				needsIndex := !unchanged || indexedCount == 0
+				var audioRows int
+				if kind == "audio" && lookupErr == nil {
+					_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM audio_metadata WHERE item_id=?`, oldID).Scan(&audioRows)
+					needsIndex = needsIndex || audioRows == 0
+				}
+				if (kind == "pdf" || kind == "ebook") && lookupErr == nil {
+					var contentStatusRows int
+					_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM content_index_status WHERE item_id=?`, oldID).Scan(&contentStatusRows)
+					needsIndex = needsIndex || contentStatusRows == 0
+				}
+				if needsIndex && lookupErr == nil {
+					_ = tx.QueryRowContext(ctx, `SELECT COALESCE(group_concat(t.name,' '),'') FROM item_tags it JOIN tags t ON t.id=it.tag_id WHERE it.item_id=?`, oldID).Scan(&oldTags)
+				}
 				needsVideoMedia := opts.DataDir != "" && (oldDuration <= 0 || missingThumbnail(opts.DataDir, oldID, 320) || (oldDuration >= 10 && missingSprite(opts.DataDir, oldID)))
 				needsMedia := unchanged && ((kind == "photo" && (oldExif == "{}" || (oldWidth > 0 && (missingThumbnail(opts.DataDir, oldID, 320) || missingThumbnail(opts.DataDir, oldID, 1080))))) || (kind == "pdf" && oldPages == 0) || (kind == "video" && needsVideoMedia))
 				var hash string
 				if e == nil && !unchanged {
 					hash, e = PartialHash(f.path, f.info.Size())
+				} else if unchanged {
+					hash = oldHash
 				}
 				var width, height, pages int
 				var takenAt, exifJSON string
 				var videoCodec, audioCodec, chaptersJSON, audioTracksJSON, subtitlesJSON string
 				var duration float64
+				title := strings.TrimSuffix(filepath.Base(f.path), filepath.Ext(f.path))
+				author := ""
+				var audioMeta audio.Metadata
 				if unchanged {
+					width, height, pages = oldWidth, oldHeight, oldPages
+					takenAt, exifJSON = oldTakenAt, oldExif
 					duration, videoCodec, audioCodec = oldDuration, oldVideoCodec, oldAudioCodec
 					chaptersJSON, audioTracksJSON, subtitlesJSON = oldChapters, oldAudioTracks, oldSubtitles
+					if oldTitle != "" {
+						title = oldTitle
+					}
+					if oldAuthor != "" {
+						author = oldAuthor
+					}
 				}
-				if e == nil && (!unchanged || needsMedia) {
+				if e == nil && (!unchanged || needsMedia || needsIndex) {
 					switch kind {
 					case "photo":
-						photo, inspectErr := media.InspectPhoto(f.path)
-						if inspectErr == nil {
-							width, height, takenAt = photo.Width, photo.Height, photo.TakenAt
-							exifJSON = media.EncodeMetadata(photo)
-						} else {
-							exifJSON = "null"
+						if !unchanged || needsMedia {
+							photo, inspectErr := media.InspectPhoto(f.path)
+							if inspectErr == nil {
+								width, height, takenAt = photo.Width, photo.Height, photo.TakenAt
+								exifJSON = media.EncodeMetadata(photo)
+							} else {
+								exifJSON = "null"
+							}
 						}
 					case "pdf":
-						pages, _ = media.PDFPageCount(f.path)
+						if !unchanged || needsMedia {
+							pages, _ = media.PDFPageCount(f.path)
+						}
+						if !unchanged || needsIndex {
+							if metadata, metadataErr := reader.ReadPDFMetadata(f.path); metadataErr == nil {
+								if metadata.Title != "" {
+									title = metadata.Title
+								}
+								author = metadata.Author
+							}
+						}
 					case "video":
-						if metadata, inspectErr := media.InspectVideo(f.path, opts.AppDir); inspectErr == nil {
-							duration, videoCodec, audioCodec = metadata.Duration, metadata.VideoCodec, metadata.AudioCodec
-							chapters, _ := json.Marshal(metadata.Chapters)
-							audioTracks, _ := json.Marshal(metadata.AudioTracks)
-							subtitles, _ := json.Marshal(metadata.SubtitleTracks)
-							chaptersJSON, audioTracksJSON, subtitlesJSON = string(chapters), string(audioTracks), string(subtitles)
+						if !unchanged || needsMedia {
+							if metadata, inspectErr := media.InspectVideo(f.path, opts.AppDir); inspectErr == nil {
+								duration, videoCodec, audioCodec = metadata.Duration, metadata.VideoCodec, metadata.AudioCodec
+								chapters, _ := json.Marshal(metadata.Chapters)
+								audioTracks, _ := json.Marshal(metadata.AudioTracks)
+								subtitles, _ := json.Marshal(metadata.SubtitleTracks)
+								chaptersJSON, audioTracksJSON, subtitlesJSON = string(chapters), string(audioTracks), string(subtitles)
+							}
+						}
+					case "ebook":
+						if (!unchanged || needsIndex) && strings.EqualFold(filepath.Ext(f.path), ".epub") {
+							if metadata, metadataErr := reader.ReadMetadata(f.path); metadataErr == nil {
+								if metadata.Title != "" {
+									title = metadata.Title
+								}
+								author = metadata.Author
+							}
+						}
+					case "audio":
+						if metadata, metadataErr := audio.ReadID3(f.path); metadataErr == nil {
+							audioMeta = metadata
+							if metadata.Title != "" {
+								title = metadata.Title
+							}
+							author = metadata.Artist
 						}
 					}
 				}
-				if e == nil && (!unchanged || needsMedia) {
+				if e == nil && (!unchanged || needsMedia || needsIndex) {
 					ext := strings.ToLower(filepath.Ext(f.path))
-					_, e = tx.ExecContext(ctx, `INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash,removed,indexed_at,width,height,taken_at,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json) VALUES(?,?,?,?,?,?,?,0,CURRENT_TIMESTAMP,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,extension=excluded.extension,type=excluded.type,size=excluded.size,mtime_ns=excluded.mtime_ns,partial_hash=excluded.partial_hash,removed=0,indexed_at=CURRENT_TIMESTAMP,width=excluded.width,height=excluded.height,taken_at=excluded.taken_at,exif_json=excluded.exif_json,pages=excluded.pages,duration=excluded.duration,video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,chapters_json=excluded.chapters_json,audio_tracks_json=excluded.audio_tracks_json,subtitle_tracks_json=excluded.subtitle_tracks_json`, f.rel, filepath.Base(f.path), ext, ClassifyExtension(ext), f.info.Size(), f.info.ModTime().UnixNano(), hash, width, height, takenAt, exifJSON, pages, duration, videoCodec, audioCodec, jsonOrEmptyArray(chaptersJSON), jsonOrEmptyArray(audioTracksJSON), jsonOrEmptyArray(subtitlesJSON))
-					if e == nil && opts.DataDir != "" {
-						var itemID int64
-						e = tx.QueryRowContext(ctx, "SELECT id FROM items WHERE path=?", f.rel).Scan(&itemID)
-						if e == nil {
-							if unchanged {
-								itemID = oldID
-							}
-							if itemID == 0 {
-								e = tx.QueryRowContext(ctx, "SELECT id FROM items WHERE path=?", f.rel).Scan(&itemID)
-							}
+					if unchanged && !(kind == "audio" && audioRows == 0) {
+						if oldTitle != "" {
+							title = oldTitle
 						}
-						if e == nil {
+						if oldAuthor != "" {
+							author = oldAuthor
+						}
+					}
+					_, e = tx.ExecContext(ctx, `INSERT INTO items(path,name,extension,type,size,mtime_ns,partial_hash,removed,indexed_at,width,height,taken_at,exif_json,pages,duration,video_codec,audio_codec,chapters_json,audio_tracks_json,subtitle_tracks_json,title,author) VALUES(?,?,?,?,?,?,?,0,CURRENT_TIMESTAMP,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,extension=excluded.extension,type=excluded.type,size=excluded.size,mtime_ns=excluded.mtime_ns,partial_hash=excluded.partial_hash,removed=0,indexed_at=CURRENT_TIMESTAMP,width=excluded.width,height=excluded.height,taken_at=excluded.taken_at,exif_json=excluded.exif_json,pages=excluded.pages,duration=excluded.duration,video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,chapters_json=excluded.chapters_json,audio_tracks_json=excluded.audio_tracks_json,subtitle_tracks_json=excluded.subtitle_tracks_json,title=excluded.title,author=excluded.author`, f.rel, filepath.Base(f.path), ext, ClassifyExtension(ext), f.info.Size(), f.info.ModTime().UnixNano(), hash, width, height, takenAt, exifJSON, pages, duration, videoCodec, audioCodec, jsonOrEmptyArray(chaptersJSON), jsonOrEmptyArray(audioTracksJSON), jsonOrEmptyArray(subtitlesJSON), title, author)
+					var itemID int64
+					if e == nil {
+						e = tx.QueryRowContext(ctx, "SELECT id FROM items WHERE path=?", f.rel).Scan(&itemID)
+					}
+					if e == nil && kind == "audio" {
+						if !unchanged || audioRows == 0 {
+							if audioMeta.Title == "" {
+								audioMeta.Title = title
+							}
+							if audioMeta.Artist == "" {
+								audioMeta.Artist = author
+							}
+							_, e = tx.ExecContext(ctx, `INSERT INTO audio_metadata(item_id,title,artist,album,album_artist,genre,year,track_number,disc_number,cover_mime,cover_data) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET title=excluded.title,artist=excluded.artist,album=excluded.album,album_artist=excluded.album_artist,genre=excluded.genre,year=excluded.year,track_number=excluded.track_number,disc_number=excluded.disc_number,cover_mime=excluded.cover_mime,cover_data=excluded.cover_data`, itemID, audioMeta.Title, audioMeta.Artist, audioMeta.Album, audioMeta.AlbumArtist, audioMeta.Genre, audioMeta.Year, audioMeta.Track, audioMeta.Disc, audioMeta.CoverMIME, audioMeta.Cover)
+						}
+					}
+					if e == nil && needsIndex {
+						content, status := "", search.ContentStatus(kind)
+						var exceeded bool
+						var contentErr error
+						if kind == "pdf" {
+							content, exceeded, contentErr = reader.ExtractPDFText(f.path, search.ContentIndexLimit)
+							if contentErr != nil {
+								status = "extraction_failed"
+							} else if exceeded {
+								status = "exceeds_limit"
+							}
+						} else if kind == "ebook" && strings.EqualFold(filepath.Ext(f.path), ".epub") {
+							content, exceeded, contentErr = reader.ExtractEPUBText(f.path, search.ContentIndexLimit)
+							if contentErr != nil {
+								status = "extraction_failed"
+							} else if exceeded {
+								status = "exceeds_limit"
+							}
+						} else if kind == "ebook" {
+							status = "unsupported_format"
+						}
+						content, wasTruncated, indexedBytes := search.TruncateContent(content)
+						if wasTruncated {
+							status = "exceeds_limit"
+						}
+						metadata := strings.TrimSpace(strings.Join([]string{audioMeta.Artist, audioMeta.AlbumArtist, audioMeta.Album, audioMeta.Genre}, " "))
+						e = search.Index(ctx, tx, search.Document{ID: itemID, Name: filepath.Base(f.path), Title: title, Author: author, Tags: oldTags, Metadata: metadata, Content: content, Status: status, IndexedBytes: indexedBytes})
+					}
+					if e == nil && opts.DataDir != "" {
+						if itemID > 0 {
 							cacheDir := filepath.Join(opts.DataDir, "thumbs")
 							if kind == "photo" {
 								for _, size := range []int{320, 1080} {
@@ -278,7 +387,7 @@ func Run(ctx context.Context, database *sql.DB, opts Options, report func(Progre
 					continue
 				}
 				indexed := 0
-				if !unchanged || needsMedia {
+				if !unchanged || needsMedia || needsIndex {
 					indexed = 1
 				}
 				update(Progress{Visited: 1, Indexed: indexed})
