@@ -10,7 +10,7 @@ Este repositório centraliza a documentação e o planejamento de desenvolviment
 
 ## Status do projeto
 
-Fases 0 a 4 implementadas. Além do catálogo, fotos, PDFs, vídeos e cursos, a aplicação agora lê metadados, índice, capítulos e capa de EPUB; oferece estante com estados não lido/lendo/lido; e salva CFI, percentual, tema, fonte, entrelinha, margens, marcadores, notas e destaques coloridos no SQLite local. A leitura permanece offline, e as rotas aceitam somente EPUB para essa experiência. As Fases 5–7 continuam planejadas. Os aceites com arquivos reais devem ser conferidos na unidade de destino; a validação com curso real também depende de ffmpeg e ffprobe disponíveis.
+Fases 0 a 5 implementadas. Além de catálogo, fotos, PDFs, vídeos, cursos e EPUBs, a Fase 5 adiciona leitura de tags ID3 e capas de áudio, biblioteca agrupada por artista/álbum, playlists e mini-player com fila e posição salvas localmente. A busca global usa FTS5 para nome, título, autor, metadados de música, tags e texto de PDF/EPUB; o conteúdo indexado tem limite fixo de 1 MiB por arquivo, e a interface lista os documentos que excederem esse limite. Tags, favoritos e coleções manuais também ficam no SQLite local. Tudo permanece offline. As Fases 6–7 continuam planejadas. Os aceites com arquivos reais devem ser conferidos na unidade de destino; a validação com curso real também depende de ffmpeg e ffprobe disponíveis.
 
 ## Objetivos principais
 
@@ -74,6 +74,15 @@ Fases 0 a 4 implementadas. Além do catálogo, fotos, PDFs, vídeos e cursos, a 
 - O leitor usa `GET /api/ebooks/{id}` para metadados e índice, `GET /api/ebooks/{id}/chapters/{index}` para o texto do capítulo e `GET /api/ebooks/{id}/search?q=...` para buscar no conteúdo. O texto é apresentado em blocos seguros, com localizadores CFI compatíveis com essa leitura.
 - `GET|PUT /api/ebooks/{id}/progress` persiste CFI, capítulo, percentual e preferências. `GET|POST|DELETE /api/ebooks/{id}/annotations` mantém marcadores, notas e destaques coloridos. `GET /api/ebooks/{id}/cover` entrega a capa extraída do EPUB.
 - A migração SQLite `5` cria `ebook_progress` e `ebook_annotations`; o caminho da biblioteca é validado antes da abertura do arquivo, e as entradas ZIP não são extraídas no disco.
+
+### Música, busca e organização (Fase 5)
+
+- A varredura lê tags ID3v2 e ID3v1 de áudio MP3 e mantém título, artista, álbum, número da faixa, gênero, ano e capa embutida no catálogo local. A biblioteca de música agrupa por álbum e oferece filtros por artista/álbum.
+- A fila e a posição atual do mini-player são guardadas no SQLite do SSD. Playlists nomeadas e suas faixas também são persistidas no catálogo e podem ser reabertas.
+- A busca global usa FTS5 em nome, título, autor/artista, metadados de música, tags e texto de PDFs/EPUBs. Os resultados são agrupados por tipo e ordenados por relevância, com trechos de texto quando disponíveis.
+- O conteúdo extraído de cada PDF ou EPUB é limitado a **1 MiB**. A tela de busca informa, com caminho e nome, quais arquivos excederam o limite. PDFs sem texto extraível continuam pesquisáveis pelo nome e pelos metadados; OCR permanece fora do escopo.
+- Favoritos, tags e coleções manuais podem ser gerenciados na tela “Busca e organização”. A migration SQLite `6` adiciona os dados de áudio, FTS5 e as tabelas de organização ao catálogo existente.
+- Rotas locais principais: `GET /api/music` e `/api/music/player-state`, `PUT /api/music/player-state`, `/api/playlists`, `/api/search?q=...`, `/api/search/index-status`, `/api/favorites`, `/api/tags` e `/api/collections`.
 
 ### Backend
 - Go 1.22+
@@ -157,7 +166,7 @@ O projeto segue a seguinte sequência de desenvolvimento:
 - Fase 2: fotos e PDFs
 - Fase 3: vídeo e cursos
 - Fase 4: livros e EPUBs (implementada; aceite de persistência coberto por teste)
-- Fase 5: música, busca e organização
+- Fase 5: música, busca e organização (implementada)
 - Fase 6: estudo, estatísticas e refinamento
 - Fase 7: empacotamento e release
 

@@ -59,13 +59,13 @@ As caixas marcam o acompanhamento do trabalho. A sequência respeita as dependê
 
 ## Fase 5 — Música, busca e organização
 
-- [ ] Extrair tags ID3 e capa de áudio.
-- [ ] Implementar agrupamento por álbum/artista, fila, playlists e mini-player persistente.
-- [ ] Indexar nome, título, autor e texto extraído de PDFs/EPUBs com FTS5.
-- [ ] Definir e aplicar um limite fixo para indexação do conteúdo; informar quais arquivos excederem esse limite.
-- [ ] Implementar busca global agrupada por tipo, filtros, relevância e snippets.
-- [ ] Adicionar tags, favoritos e coleções manuais.
-- [ ] Confirmar: busca encontra termo existente dentro de PDF.
+- [x] Extrair tags ID3 e capa de áudio.
+- [x] Implementar agrupamento por álbum/artista, fila, playlists e mini-player persistente.
+- [x] Indexar nome, título, autor e texto extraído de PDFs/EPUBs com FTS5.
+- [x] Definir e aplicar um limite fixo para indexação do conteúdo; informar quais arquivos excederem esse limite.
+- [x] Implementar busca global agrupada por tipo, filtros, relevância e snippets.
+- [x] Adicionar tags, favoritos e coleções manuais.
+- [x] Confirmar: busca encontra termo existente dentro de PDF. (Coberto por fixture unitária.)
 
 ## Fase 6 — Estudo e polimento
 

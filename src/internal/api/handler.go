@@ -166,6 +166,7 @@ func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB
 		registerVideoRoutes(mux, catalog, paths)
 		registerCourseRoutes(mux, catalog, paths)
 		registerEbookRoutes(mux, catalog, paths)
+		registerPhaseFiveRoutes(mux, catalog)
 	}
 	mux.HandleFunc("GET /api/folders", func(w http.ResponseWriter, r *http.Request) {
 		if catalog == nil {
