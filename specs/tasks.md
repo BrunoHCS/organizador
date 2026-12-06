@@ -50,12 +50,12 @@ As caixas marcam o acompanhamento do trabalho. A sequência respeita as dependê
 
 ## Fase 4 — Livros e EPUB
 
-- [ ] Extrair capa, título e autor de EPUB via OPF.
-- [ ] Integrar leitor EPUB com CFI, índice, busca e controle de fonte/entrelinha/margens.
-- [ ] Adicionar temas claro, escuro e sépia.
-- [ ] Implementar estante e estados não lido/lendo/lido.
-- [ ] Persistir notas, destaques coloridos, marcadores e percentual de leitura.
-- [ ] Confirmar: EPUB e PDF mantêm progresso e destaques após reabrir.
+- [x] Extrair capa, título e autor de EPUB via OPF.
+- [x] Integrar leitor EPUB com CFI, índice, busca e controle de fonte/entrelinha/margens.
+- [x] Adicionar temas claro, escuro e sépia.
+- [x] Implementar estante e estados não lido/lendo/lido.
+- [x] Persistir notas, destaques coloridos, marcadores e percentual de leitura.
+- [x] Confirmar: EPUB e PDF mantêm progresso e destaques após reabrir.
 
 ## Fase 5 — Música, busca e organização
 

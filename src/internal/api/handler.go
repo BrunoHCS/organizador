@@ -165,6 +165,7 @@ func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB
 		registerMediaRoutes(mux, catalog, paths)
 		registerVideoRoutes(mux, catalog, paths)
 		registerCourseRoutes(mux, catalog, paths)
+		registerEbookRoutes(mux, catalog, paths)
 	}
 	mux.HandleFunc("GET /api/folders", func(w http.ResponseWriter, r *http.Request) {
 		if catalog == nil {
@@ -211,7 +212,7 @@ func NewMediaCatalogHandler(frontend fs.FS, sessionToken string, catalog *sql.DB
 		defer file.Close()
 		if name == "index.html" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		} else if strings.HasSuffix(name, ".js") {
+		} else if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".mjs") {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		} else if strings.HasSuffix(name, ".css") {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")

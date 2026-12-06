@@ -28,6 +28,21 @@ func TestUnknownRouteFallsBackToHome(t *testing.T) {
 	}
 }
 
+func TestFrontendServesJavaScriptModulesWithExecutableMimeType(t *testing.T) {
+	frontend := fstest.MapFS{
+		"index.html":            {Data: []byte("home")},
+		"assets/pdf.worker.mjs": {Data: []byte("export const worker = true;")},
+	}
+	handler := NewHandler(frontend, "test-token")
+	request := httptest.NewRequest(http.MethodGet, "/assets/pdf.worker.mjs", nil)
+	request.AddCookie(&http.Cookie{Name: "biblioteca_session", Value: "test-token"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || response.Body.String() != "export const worker = true;" {
+		t.Fatalf("module response = %d, content type %q, body %q", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+	}
+}
+
 func TestSessionTokenBootstrapsHttpOnlyCookie(t *testing.T) {
 	handler := NewHandler(fstest.MapFS{"index.html": {Data: []byte("home")}}, "test-token")
 	response := httptest.NewRecorder()

@@ -10,7 +10,7 @@ Este repositório centraliza a documentação e o planejamento de desenvolviment
 
 ## Status do projeto
 
-Fases 0 a 3 implementadas. A varredura coleta metadados de vídeo via ffprobe, incluindo duração, codecs, capítulos, trilhas de áudio e legendas; gera miniaturas e sprites de prévia; e detecta cursos, módulos, aulas, capas, materiais e legendas associadas. A home oferece “Continuar” e “Meus cursos”. O player local mantém progresso e inclui velocidade, legendas, capítulos, atalhos, tela cheia, Picture-in-Picture e transcodificação sob demanda com cache. As Fases 4–7 continuam planejadas. O aceite final deve ser conferido com um curso real na unidade de destino, ffmpeg e ffprobe disponíveis.
+Fases 0 a 4 implementadas. Além do catálogo, fotos, PDFs, vídeos e cursos, a aplicação agora lê metadados, índice, capítulos e capa de EPUB; oferece estante com estados não lido/lendo/lido; e salva CFI, percentual, tema, fonte, entrelinha, margens, marcadores, notas e destaques coloridos no SQLite local. A leitura permanece offline, e as rotas aceitam somente EPUB para essa experiência. As Fases 5–7 continuam planejadas. Os aceites com arquivos reais devem ser conferidos na unidade de destino; a validação com curso real também depende de ffmpeg e ffprobe disponíveis.
 
 ## Objetivos principais
 
@@ -67,6 +67,13 @@ Fases 0 a 3 implementadas. A varredura coleta metadados de vídeo via ffprobe, i
 ```
 
 - A API inclui `GET /api/home`, `GET /api/courses`, `GET /api/courses/{id}`, `GET|PUT /api/videos/{id}/progress`, rotas de legendas e `GET /api/videos/{id}/transcoded`.
+
+### Livros e EPUB (Fase 4)
+
+- A estante consulta `GET /api/books`; arquivos EPUB exibem título, autor e capa declarados no OPF, além de estado e percentual de leitura. Outros formatos já classificados como e-book aparecem na estante, mas ainda não abrem no leitor.
+- O leitor usa `GET /api/ebooks/{id}` para metadados e índice, `GET /api/ebooks/{id}/chapters/{index}` para o texto do capítulo e `GET /api/ebooks/{id}/search?q=...` para buscar no conteúdo. O texto é apresentado em blocos seguros, com localizadores CFI compatíveis com essa leitura.
+- `GET|PUT /api/ebooks/{id}/progress` persiste CFI, capítulo, percentual e preferências. `GET|POST|DELETE /api/ebooks/{id}/annotations` mantém marcadores, notas e destaques coloridos. `GET /api/ebooks/{id}/cover` entrega a capa extraída do EPUB.
+- A migração SQLite `5` cria `ebook_progress` e `ebook_annotations`; o caminho da biblioteca é validado antes da abertura do arquivo, e as entradas ZIP não são extraídas no disco.
 
 ### Backend
 - Go 1.22+
@@ -149,7 +156,7 @@ O projeto segue a seguinte sequência de desenvolvimento:
 - Fase 1: catálogo, varredura e navegação
 - Fase 2: fotos e PDFs
 - Fase 3: vídeo e cursos
-- Fase 4: livros e EPUBs
+- Fase 4: livros e EPUBs (implementada; aceite de persistência coberto por teste)
 - Fase 5: música, busca e organização
 - Fase 6: estudo, estatísticas e refinamento
 - Fase 7: empacotamento e release
