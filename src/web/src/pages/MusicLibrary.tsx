@@ -229,7 +229,7 @@ export function MusicLibrary() {
           {!visibleTracks.length ? (
             <div className="phase-five-empty"><strong>{selectedPlaylist ? 'Playlist vazia' : 'Nenhuma música encontrada'}</strong><span>{selectedPlaylist ? 'Adicione faixas à playlist usando o menu de cada álbum.' : 'Altere os filtros para ver outras faixas.'}</span></div>
           ) : (
-            <div className="music-album-groups">
+            <div className={'music-album-groups' + (selectedPlaylist || album ? ' music-album-groups-single' : '')}>
               {grouped.map((group) => (
                 <section className="music-album" key={group.name.toLocaleLowerCase()}>
                   <header>
