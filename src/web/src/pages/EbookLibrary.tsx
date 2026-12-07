@@ -15,21 +15,21 @@ type Selection = { block: Block; offset: number; text: string };
 const defaultProgress: Progress = {chapter:0,cfi:'',percent:0,fontSize:18,lineHeight:1.75,margin:76,theme:'dark'};
 const statusLabel = (status:Book['status']) => status==='read'?'Lido':status==='reading'?'Lendo':'Não lido';
 
-export function EbookLibrary(){
+export function EbookLibrary({mode='library'}:{mode?:'library'|'reader-only'}){
   const [books,setBooks]=useState<Book[]>([]);const [selected,setSelected]=useState<Book|null>(null);const [error,setError]=useState('');
   const booksRef=useRef<Book[]>([]);
   const reload=useCallback(async()=>{try{const response=await fetch('/api/books');if(!response.ok)throw new Error('Não foi possível carregar a estante.');const data=await response.json();const entries=data.books||[];booksRef.current=entries;setBooks(entries);setError('')}catch(e){setError(e instanceof Error?e.message:'Falha ao carregar a estante.')}},[]);
   useEffect(()=>{void reload();const updated=()=>void reload();const open=(event:Event)=>{const item=(event as CustomEvent<{id:number;name:string;extension:string;size:number}>).detail;if(!item?.id)return;if(item.extension.toLowerCase()!=='.epub'){setError('Este formato ainda não pode ser aberto. O leitor desta fase aceita arquivos EPUB.');return}const entry=booksRef.current.find(candidate=>candidate.id===item.id);setSelected(entry||{id:item.id,name:item.name,title:item.name.replace(/\.epub$/i,''),author:'',size:item.size,chapter:0,cfi:'',percent:0,status:'unread',supported:true})};window.addEventListener('catalog-updated',updated);window.addEventListener('open-ebook',open);return()=>{window.removeEventListener('catalog-updated',updated);window.removeEventListener('open-ebook',open)}},[reload]);
   const openBook=(book:Book)=>{if(!book.supported){setError('Este formato ainda não pode ser aberto. O leitor desta fase aceita arquivos EPUB.');return}setError('');setSelected(book)};
   return <>
-    <section className="ebook-shelf video-shelf" aria-labelledby="ebook-shelf-title">
+    {mode==='library'&&<section className="ebook-shelf video-shelf" aria-labelledby="ebook-shelf-title">
       <div className="video-shelf-heading"><div><p className="eyebrow">LEITURA LOCAL</p><h2 id="ebook-shelf-title">Minha estante</h2></div><span>{books.length} livro{books.length===1?'':'s'}</span></div>
       <DismissibleError message={error} onDismiss={()=>setError('')} className="inline-error" />
       {books.length?<div className="ebook-card-row">{books.map(book=><button className="ebook-card" key={book.id} onClick={()=>openBook(book)} aria-label={`Abrir ${book.title}`}>
         <div className="ebook-cover"><img src={`/api/ebooks/${book.id}/cover`} alt={`Capa de ${book.title}`} loading="lazy" onError={event=>{event.currentTarget.style.display='none'}}/><span aria-hidden="true">▤</span><i>{statusLabel(book.status)}</i></div>
         <strong title={book.title}>{book.title}</strong><small>{book.author||book.name}</small><div className="ebook-progress"><i style={{width:`${Math.max(0,Math.min(100,book.percent))}%`}}/></div><small>{book.percent>0?`${Math.round(book.percent)}% lido`:book.supported?'Pronto para começar':'Formato não suportado'}</small>
       </button>)}</div>:<div className="ebook-empty"><span aria-hidden="true">▤</span><div><strong>Sua estante está vazia</strong><p>EPUBs encontrados durante a varredura aparecerão aqui com capa, progresso e estado de leitura.</p></div></div>}
-    </section>
+    </section>}
     {selected&&<EpubReader book={selected} onClose={()=>{setSelected(null);void reload()}}/>}
   </>;
 }
